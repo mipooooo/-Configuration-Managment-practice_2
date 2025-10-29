@@ -1,0 +1,10 @@
+python3 main.py django
+python3 main.py -h
+python3 main.py django --tree-output
+python3 main.py django -v 1.2.3 -f 'filter-me'
+
+python3 main.py pkg -m bad_choice
+python3 main.py
+
+python3 main.py pkg -v justword
+python3 main.py pkg -r http://repo.com
