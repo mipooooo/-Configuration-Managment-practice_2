@@ -8,3 +8,9 @@ python3 main.py
 
 python3 main.py pkg -v justword
 python3 main.py pkg -r http://repo.com
+python3 main.py pkg -r /path/not/exist
+
+
+python3 main.py busybox \
+  -r https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64 \
+  -m clone
