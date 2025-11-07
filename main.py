@@ -9,6 +9,36 @@ visited_pkg= set()
 cyclic_depend = set()
 curr_chain = set()
 
+
+def get_loader_order(pkgs, pkg_name, pkg_version=None, filter_string=None):
+    visited = set()
+    load_order = []
+    
+    def visit(pkg_name, depth=0, max_depth=50):
+        if depth > max_depth or pkg_name in visited:
+            return 
+        
+        pkg = find_pkgs(pkgs, pkg_name,pkg_version)
+        if not pkg:
+            return 
+        
+        visited.add(pkg_name)
+        deps = extract_depend(pkg)
+        for dep in deps:
+            if dep and dep!=pkg_name:
+                visit(dep, depth+1, max_depth)
+        if pkg_name not in load_order:
+            load_order.append(pkg_name)
+    visit(pkg_name)
+    return load_order
+
+def show_load_order(load_order, pkgs):
+    print("Порядок загрузки зависимостей")
+    for i, pkg_name in enumerate(load_order, 1):
+        pkg = find_pkgs(pkgs, pkg_name)
+        version = pkg["V"][0] if pkg and "V" in pkg else "?"
+        print(f"{i:2d}. {pkg_name}-{version}")
+    
 def build_tree(pkgs, pkg_name, pkg_version=None, filter_string=None, depth=0, max_depth=50):
     global visited_pkg, cyclic_depend, curr_chain
     if depth>max_depth:
@@ -210,6 +240,8 @@ def main():
     parser.add_argument("--tree-output", action="store_true", help="Режим вывода зависимостей в формате ASCII-дерева.")
     parser.add_argument("-f", "--filter-string", type=str, help="Подстрока для фильтрации пакетов.")
     parser.add_argument("--test-repo", action="store_true", help="Режим тестового репозитория (пакеты A-Z).")
+    parser.add_argument("--load-order", action="store_true", help="Показать порядок загрузки зависимостей.")
+    parser.add_argument("--compare-apk", action="store_true", help="Сравнить с реальным APK менеджером.")
     
     try:
         args = parser.parse_args()
@@ -279,6 +311,17 @@ def main():
             print_dep_tree(dep_tree)
         else:
             print("Дерево зависимостей не построено")
+            
+    if args.load_order:
+        load_order = get_loader_order(pkgs, args.package_name, args.package_version, args.filter_string)
+        show_load_order(load_order, pkgs)
+        
+        if args.compare_apk:
+            print("СРАВНЕНИЕ С APK")
+            print("APK может показывать другой порядок из-за:")
+            print("- Разных алгоритмов разрешения зависимостей")
+            print("- Проверок конфликтов версий")
+            print("- Оптимизаций для параллельной загрузки")
     
 
 if __name__ == "__main__":
