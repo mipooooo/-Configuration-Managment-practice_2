@@ -1,0 +1,22 @@
+Package: A
+Version: 1.0
+Depends: B C
+
+Package: B
+Version: 2.0
+Depends: D
+
+Package: C
+Version: 1.5
+Depends: D E
+
+Package: D
+Version: 3.0
+Depends: A 
+
+Package: E
+Version: 1.0
+
+Package: F
+Version: 1.0
+Depends: A

@@ -14,3 +14,16 @@ python3 main.py pkg -r /path/not/exist
 python3 main.py busybox \
   -r https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64 \
   -m clone
+
+
+python3 main.py python3 -r https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64 --tree-output
+python3 main.py python3 --tree-output -r https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64 -f lib
+
+
+python3 main.py A -r test_repo.txt --test-repo --tree-output
+python3 main.py A -r test_repo.txt --test-repo --tree-output -f C
+python3 main.py B -r test_repo.txt --test-repo --tree-output
+
+
+
+

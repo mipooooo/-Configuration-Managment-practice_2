@@ -4,7 +4,105 @@ import os # модуль для работы с ОС
 import tarfile # модуль для работы с архивами tar
 import tempfile # модуль для создания врменных файлов и директорий
 import urllib.request # загрузка файлов через url адреса
-import gzip # модуль для работы с сжатыми файлами gzip
+
+visited_pkg= set()
+cyclic_depend = set()
+curr_chain = set()
+
+def build_tree(pkgs, pkg_name, pkg_version=None, filter_string=None, depth=0, max_depth=50):
+    global visited_pkg, cyclic_depend, curr_chain
+    if depth>max_depth:
+        return None
+    
+    if pkg_name in curr_chain:
+        cyclic_depend.add(pkg_name)
+        return {"name": pkg_name, "version": "?", "cyclic": True, "dependencies": []}
+    
+    if pkg_name in visited_pkg:
+        return None
+    
+    visited_pkg.add(pkg_name)
+    curr_chain.add(pkg_name)
+    
+    pkg = find_pkgs(pkgs, pkg_name, pkg_version)
+    if not pkg:
+        curr_chain.remove(pkg_name)
+        return {"name": pkg_name, "version": "not found", "dependencies": []}
+    
+    if filter_string and filter_string in pkg_name:
+        curr_chain.remove(pkg_name)
+        return {"name": pkg_name, "version": pkg["V"][0] if "V" in pkg else "?", "filtered": True, "dependencies": []}
+    
+    deps = extract_depend(pkg)
+    depends = []
+    
+    for dep in deps:
+        if dep and dep!=pkg_name:
+            dep_tree = build_tree(pkgs, dep, None, filter_string, depth + 1, max_depth)
+            if dep_tree:
+                depends.append(dep_tree)
+    curr_chain.remove(pkg_name)
+    
+    return {"name": pkg_name, "version": pkg["V"][0] if "V" in pkg else "?", 
+            "dependencies": depends}
+
+def print_dep_tree(tree, prefix="", is_last=True):
+    if not tree:
+        return 
+    connector = "└── " if is_last else "├── "
+    extension = "    " if is_last else "│   "
+    
+    pkg_str = f"{tree['name']}-{tree.get("version", "?")}"
+    if tree.get('cyclic'):
+            pkg_str += " [ЦИКЛ]"
+    if tree.get('filtered'):
+            pkg_str += " [ФИЛЬТР]"
+    if tree.get('cached'):
+            pkg_str += " [кеш]"
+    if tree.get('version') == 'not found':
+            pkg_str += " [НЕ НАЙДЕН]"
+            
+    print(prefix + connector + pkg_str)
+    
+    deps = tree.get("dependencies", [])
+    for i, dep in enumerate(deps):
+        is_last_dep = i == len(deps) - 1
+        print_dep_tree(dep, prefix + extension, is_last_dep)
+
+def parse_test_repo(file_path):
+    pkgs = []
+    try:
+        with open(file_path, 'r', encoding='utf-8') as f:
+            content = f.read()
+        curr_pkg = {}
+        for line in content.splitlines():
+            line = line.strip()
+            if not line:
+                if curr_pkg:
+                    pkgs.append(curr_pkg)
+                    curr_pkg = {}
+                continue
+            if ':' in line:
+                key, val = line.split(':', 1)
+                key = key.strip()
+                val = val.strip()
+                if key == "Package":
+                    curr_pkg["P"] = [val]
+                elif key == "Version":
+                    curr_pkg["V"] = [val]
+                elif key == "Depends":
+                    # Разбиваем зависимости по пробелам
+                    deps = [d.strip() for d in val.split() if d.strip()]
+                    curr_pkg["D"] = deps
+        if curr_pkg:
+            pkgs.append(curr_pkg)
+    except Exception as e:
+        print(f"Ошибка чтения тестового репозитория: {e}")
+        return []
+    
+    return pkgs
+
+
 
 
 # функция обработки ошибок 
@@ -14,13 +112,12 @@ def error_proccesing(args):
         if not os.path.exists(args.repo_path):
             print(f"Ошибка: Локальный путь репозитория '{args.repo_path}' не найден")
             sys.exit(1)
+        if not args.test_repo and not args.repo_mode:
+            print(f"Ошибка: При использовании локального репозитория '{args.repo_path}' обязательно указание режима работы")
+            sys.exit(1)
     # проверка формата версии
     if args.package_version and '.' not in args.package_version:
         print(f"Ошибка: Некорректный формат версии пакета {args.package_version}")
-        sys.exit(1)
-    # проверка указания мода работы с репозиторием
-    if args.repo_path and not args.repo_mode:
-        print(f"Ошибка: При использовании репозитория {args.repo_path} обязательно указание режима работы")
         sys.exit(1)
 
 # функция загрузки файла APKINDEX.tar.gz
@@ -112,7 +209,7 @@ def main():
     parser.add_argument("-v", "--package-version", type=str, help="Версия пакета.")
     parser.add_argument("--tree-output", action="store_true", help="Режим вывода зависимостей в формате ASCII-дерева.")
     parser.add_argument("-f", "--filter-string", type=str, help="Подстрока для фильтрации пакетов.")
-    
+    parser.add_argument("--test-repo", action="store_true", help="Режим тестового репозитория (пакеты A-Z).")
     
     try:
         args = parser.parse_args()
@@ -122,24 +219,49 @@ def main():
     error_proccesing(args)
     print("Ошибки не были выявлены")
     
-    if args.repo_path.startswith(("http://", "https://")):
-        index_path = download_repo(args.repo_path) # скачивание по url
-    else:
-        index_path = args.repo_path # используем локальный путь
+    global visited_pkg, cyclic_depend, curr_chain
+    visited_pkg = set()
+    cyclic_depend = set()
+    curr_chain = set()
     
-    content = extract_index(index_path) # распаковка и чтение одержимого индекса
-    pkgs = parse_apk(content) # парсинг содержимого в список словарей
+    if args.test_repo and args.repo_path:
+            print(f"Используется тестовый репозиторий: {args.repo_path}")
+            pkgs = parse_test_repo(args.repo_path)
+            if not pkgs:
+                print("Ошибка: не удалось загрузить тестовый репозиторий")
+                sys.exit(1)
+            print(f"Загружено пакетов из тестового репозитория: {len(pkgs)}")
+    else:
+        # Стандартная обработка Alpine репозитория
+        if args.repo_path.startswith(("http://", "https://")):
+            index_path = download_repo(args.repo_path)
+        else:
+            index_path = args.repo_path
+                
+        content = extract_index(index_path)
+        pkgs = parse_apk(content)
+        print(f"Загружено пакетов из репозитория: {len(pkgs)}")
     
     pkg = find_pkgs(pkgs, args.package_name, args.package_version) # поиск пакета по имени и версии
     if not pkg:
         print(f"Ошибка: {args.package_name} пакет не найден в репозитории")
         sys.exit(1)
+        
+    print(f"Построение графа зависимостей для: {args.package_name}")
+    dep_tree = build_tree(pkgs, args.package_name, args.package_version, args.filter_string)
+    
+    print("Результаты анализа")
+    print(f"Пакет: {args.package_name}")
+    if args.package_version:
+        print(f"Запрошенная версия: {args.package_version}")
+        print(f"Фактическая версия: {pkg['V'][0] if 'V' in pkg else '?'}")
+    else:
+        print(f"Версия: {pkg['V'][0] if 'V' in pkg else '?'}")
+    
+    if cyclic_depend:
+        print(f"Обнаружены циклические зависимости: {', '.join(cyclic_depend)}")
 
     deps = extract_depend(pkg) # извлечение и очистка прямых зависимостей
-    
-    # вывод результатов
-    print(f"Пакет: {args.package_name}")
-    print(f"Версия: {pkg["V"][0] if "V" in pkg else "?"}")
     print("Прямые зависимости:")
     if deps:
         for dep in deps:
@@ -147,17 +269,16 @@ def main():
     else:
         print("Нет прямых зависимостей")
     
-    params = vars(args)
-    parameters = []
-    for key, value in params.items():
-        param_dict ={
-            "name" : key,
-            "value" : value 
-        }
-        parameters.append(param_dict)
     
-    print("Минимальный прототип. Его параметры:")
-    print(*parameters)
+    if args.filter_string:
+        print(f"Применен фильтр: '{args.filter_string}'")
+    
+    if args.tree_output:
+        print("Дерево зависимостей")
+        if dep_tree:
+            print_dep_tree(dep_tree)
+        else:
+            print("Дерево зависимостей не построено")
     
 
 if __name__ == "__main__":
