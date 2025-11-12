@@ -29,3 +29,7 @@ python3 main.py A -r test_repo.txt --test-repo --load-order
 python3 main.py A -r test_repo.txt --test-repo --load-order --compare-apk
 python3 main.py python3 -r https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64 --load-order
 
+python3 main.py A -r test_repo.txt --test-repo
+python3 main.py B -r test_repo.txt --test-repo
+python3 main.py E -r test_repo.txt --test-repo
+python3 main.py C -r test_repo.txt --test-repo --tree-output
